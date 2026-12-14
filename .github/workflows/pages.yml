@@ -1,0 +1,54 @@
+# 水滴雷達：自動抓環境部資料（含回補）並部署到 GitHub Pages
+# 觸發：推送到 main、每月 3 日與 18 日、或在 Actions 頁面手動執行
+# 金鑰：Settings → Secrets and variables → Actions → New repository secret，名稱 MOENV_API_KEY
+#       沒設定金鑰時，會直接用程式庫裡現有的 stations.json 部署
+name: 部署水滴雷達
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 2 3,18 * *"   # UTC 02:17＝台灣 10:17
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 抓環境部河川水質（缺的項目往回補 12 個月）
+        if: ${{ env.MOENV_API_KEY != '' }}
+        continue-on-error: true      # 抓失敗（例如額度用完）就沿用舊資料，網站照常部署
+        working-directory: droplet
+        env:
+          MOENV_API_KEY: ${{ secrets.MOENV_API_KEY }}
+          MOENV_BACKFILL: "12"
+        run: node tools/fetch-data.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: droplet/public
+    env:
+      MOENV_API_KEY: ${{ secrets.MOENV_API_KEY }}
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
