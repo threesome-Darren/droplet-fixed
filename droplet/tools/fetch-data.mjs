@@ -9,13 +9,21 @@ if (!KEY) { console.error("請先設定 MOENV_API_KEY"); process.exit(1); }
 const LIMIT = 1000;
 // 抓一整期資料；ym＝"2026_09" 這種格式，不給就是最新一期
 async function fetchAll(ym) {
-  const rows = [];
-  for (let off = 0; off < 500000; off += LIMIT) {
-    const r = await fetch(`https://data.moenv.gov.tw/api/v2/${ID}?api_key=${KEY}&limit=${LIMIT}&offset=${off}&format=json${ym ? "&year_month=" + ym : ""}`);
+  const rows = []; let prevFirst = null;
+  for (let off = 0; off < 200000; off += LIMIT) {
+    const url = `https://data.moenv.gov.tw/api/v2/${ID}?api_key=${KEY}&limit=${LIMIT}&offset=${off}&format=json${ym ? "&year_month=" + ym : ""}`;
+    let r;
+    for (let k = 1; ; k++) {                    // 每次最多等 60 秒，失敗重試 2 次
+      try { r = await fetch(url, { signal: AbortSignal.timeout(60000) }); break; }
+      catch (e) { if (k >= 3) throw new Error(`連線逾時或失敗（${e.name}）`); console.warn("重試", k, e.name); }
+    }
     if (!r.ok) throw new Error(`HTTP ${r.status}（檢查金鑰或資料集代碼）`);
     const txt = await r.text();
     if (!txt.trim().startsWith("{") && !txt.trim().startsWith("[")) throw new Error("API 回應不是 JSON：" + txt.slice(0, 80));
     const j = JSON.parse(txt), a = Array.isArray(j) ? j : (j.records || []);
+    const first = JSON.stringify(a[0] || null);
+    if (a.length && first === prevFirst) { console.warn("API 回傳重複分頁，停止此期"); break; }
+    prevFirst = first;
     rows.push(...a); console.log(ym || "最新一期", "已取得", rows.length, "筆");
     if (a.length < LIMIT) break;
   }

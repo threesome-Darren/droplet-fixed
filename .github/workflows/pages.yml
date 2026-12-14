@@ -31,6 +31,7 @@ jobs:
       - name: 抓環境部河川水質（缺的項目往回補 12 個月）
         if: ${{ env.MOENV_API_KEY != '' }}
         continue-on-error: true      # 抓失敗（例如額度用完）就沿用舊資料，網站照常部署
+        timeout-minutes: 25          # 最多等 25 分鐘，超過就沿用舊資料
         working-directory: droplet
         env:
           MOENV_API_KEY: ${{ secrets.MOENV_API_KEY }}
